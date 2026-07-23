@@ -1,0 +1,314 @@
+import AppKit
+
+@MainActor
+final class WallpaperManager {
+    enum PlaybackState: Equatable {
+        case noWallpaper
+        case playing
+        case pausedManually
+        case pausedForLowBattery(Int?)
+        case pausedForFullscreen
+        case sleeping
+        case displaySleeping
+        case sessionLocked
+
+        var description: String {
+            switch self {
+            case .noWallpaper:
+                return "No wallpaper selected"
+            case .playing:
+                return "Animation is playing"
+            case .pausedManually:
+                return "Animation is paused"
+            case .pausedForLowBattery(let percentage):
+                if let percentage {
+                    return "Paused: battery is at \(percentage)%"
+                }
+                return "Paused: low battery"
+            case .pausedForFullscreen:
+                return "Paused: a full-screen app is active"
+            case .sleeping:
+                return "Paused while your Mac sleeps"
+            case .displaySleeping:
+                return "Paused while the display sleeps"
+            case .sessionLocked:
+                return "Paused behind the secure Lock Screen"
+            }
+        }
+    }
+
+    private let settings: AppSettings
+    private var windowControllers: [WallpaperWindowController] = []
+    private var image: NSImage?
+    private var policyTimer: Timer?
+    private var isPausedManually = false
+    private var isSleeping = false
+    private var isDisplaySleeping = false
+    private var isSessionActive = true
+    private var lastPlaybackState: PlaybackState = .noWallpaper
+
+    var onStateChanged: ((PlaybackState) -> Void)?
+
+    var playbackState: PlaybackState {
+        lastPlaybackState
+    }
+
+    var currentWallpaperURL: URL? {
+        settings.wallpaperURL
+    }
+
+    var isManuallyPaused: Bool {
+        isPausedManually
+    }
+
+    init(settings: AppSettings) {
+        self.settings = settings
+    }
+
+    func start() {
+        observeSystemEvents()
+
+        if let url = settings.wallpaperURL {
+            do {
+                try loadWallpaper(from: url, persistSelection: false, updateSystemWallpaper: false)
+            } catch {
+                settings.wallpaperURL = nil
+                updatePlaybackPolicy()
+            }
+        } else {
+            updatePlaybackPolicy()
+        }
+
+        policyTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.updatePlaybackPolicy()
+            }
+        }
+        policyTimer?.tolerance = 0.5
+    }
+
+    func stop() {
+        policyTimer?.invalidate()
+        policyTimer = nil
+        closeWallpaperWindows()
+    }
+
+    func selectWallpaper(at url: URL) throws {
+        try loadWallpaper(from: url, persistSelection: true, updateSystemWallpaper: true)
+    }
+
+    func setScalingMode(_ scalingMode: WallpaperScalingMode) {
+        settings.scalingMode = scalingMode
+        windowControllers.forEach { $0.setScalingMode(scalingMode) }
+    }
+
+    func setPauseOnLowBattery(_ enabled: Bool) {
+        settings.pauseOnLowBattery = enabled
+        updatePlaybackPolicy()
+    }
+
+    func setPauseInFullscreen(_ enabled: Bool) {
+        settings.pauseInFullscreen = enabled
+        updatePlaybackPolicy()
+    }
+
+    func toggleManualPause() {
+        isPausedManually.toggle()
+        updatePlaybackPolicy()
+    }
+
+    func setManualPause(_ paused: Bool) {
+        isPausedManually = paused
+        updatePlaybackPolicy()
+    }
+
+    private func loadWallpaper(
+        from url: URL,
+        persistSelection: Bool,
+        updateSystemWallpaper: Bool
+    ) throws {
+        guard url.pathExtension.lowercased() == "gif" else {
+            throw WallpaperError.unsupportedFile
+        }
+
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw WallpaperError.fileNotFound
+        }
+
+        guard let loadedImage = NSImage(contentsOf: url), loadedImage.isValid else {
+            throw WallpaperError.couldNotReadImage
+        }
+
+        image = loadedImage
+        if persistSelection {
+            settings.wallpaperURL = url
+        }
+
+        if updateSystemWallpaper {
+            setStaticSystemWallpaper(to: url)
+        }
+
+        rebuildWallpaperWindows()
+        updatePlaybackPolicy()
+    }
+
+    private func setStaticSystemWallpaper(to url: URL) {
+        for screen in NSScreen.screens {
+            try? NSWorkspace.shared.setDesktopImageURL(url, for: screen, options: [:])
+        }
+    }
+
+    private func observeSystemEvents() {
+        let workspaceNotifications = NSWorkspace.shared.notificationCenter
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isSleeping = true
+                self?.updatePlaybackPolicy()
+            }
+        }
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isSleeping = false
+                self.rebuildWallpaperWindows()
+                self.updatePlaybackPolicy()
+            }
+        }
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.screensDidSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isDisplaySleeping = true
+                self?.updatePlaybackPolicy()
+            }
+        }
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.screensDidWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isDisplaySleeping = false
+                self.rebuildWallpaperWindows()
+                self.updatePlaybackPolicy()
+            }
+        }
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.isSessionActive = false
+                self?.updatePlaybackPolicy()
+            }
+        }
+
+        workspaceNotifications.addObserver(
+            forName: NSWorkspace.sessionDidBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.isSessionActive = true
+                self.rebuildWallpaperWindows()
+                self.updatePlaybackPolicy()
+            }
+        }
+
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.rebuildWallpaperWindows()
+            }
+        }
+    }
+
+    private func rebuildWallpaperWindows() {
+        closeWallpaperWindows()
+        guard let image else { return }
+
+        windowControllers = NSScreen.screens.map {
+            WallpaperWindowController(
+                screen: $0,
+                image: image,
+                scalingMode: settings.scalingMode
+            )
+        }
+    }
+
+    private func closeWallpaperWindows() {
+        windowControllers.forEach { $0.close() }
+        windowControllers.removeAll()
+    }
+
+    private func updatePlaybackPolicy() {
+        let state: PlaybackState
+
+        if image == nil {
+            state = .noWallpaper
+        } else if isSleeping {
+            state = .sleeping
+        } else if isDisplaySleeping {
+            state = .displaySleeping
+        } else if !isSessionActive {
+            state = .sessionLocked
+        } else if isPausedManually {
+            state = .pausedManually
+        } else {
+            let battery = PowerMonitor.currentState()
+            if settings.pauseOnLowBattery && battery.shouldPauseBelowTwentyPercent {
+                state = .pausedForLowBattery(battery.percentage)
+            } else if settings.pauseInFullscreen && FullscreenMonitor.isFrontmostApplicationFullscreen() {
+                state = .pausedForFullscreen
+            } else {
+                state = .playing
+            }
+        }
+
+        let shouldPause = state != .playing
+        windowControllers.forEach { $0.setPaused(shouldPause) }
+
+        if state != lastPlaybackState {
+            lastPlaybackState = state
+            onStateChanged?(state)
+        }
+    }
+}
+
+enum WallpaperError: LocalizedError {
+    case unsupportedFile
+    case fileNotFound
+    case couldNotReadImage
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedFile:
+            return "Please choose an animated GIF file."
+        case .fileNotFound:
+            return "The selected GIF could not be found."
+        case .couldNotReadImage:
+            return "The selected file could not be read as a GIF."
+        }
+    }
+}

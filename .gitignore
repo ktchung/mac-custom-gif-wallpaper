@@ -1,0 +1,25 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific data
+xcuserdata/
+*.xcuserstate
+*.xccheckout
+*.xcscmblueprint
+*.moved-aside
+
+# Xcode and Swift build products
+DerivedData/
+.derivedData/
+build/
+.build/
+*.xcarchive
+*.dSYM
+*.dSYM.zip
+*.hmap
+
+# Local Swift compiler cache
+.swift-cache/
+
+# Locally packaged application
+dist/
