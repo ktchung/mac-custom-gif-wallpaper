@@ -37,8 +37,10 @@ staggered-frame and aurora motif, so macOS can tint it correctly.
 3. Press **Run**.
 4. Choose your GIF in the settings window.
 
-The app has no Dock icon. Use the photo-stack icon in the menu bar to change
-the GIF, change settings, pause playback, or quit.
+The app runs as a menu-bar utility and intentionally has no Dock icon. Closing
+the settings window does not quit the app or stop the wallpaper. Use the Custom
+Live Wallpaper icon (three staggered frames) in the menu bar to choose another
+GIF, reopen Settings, pause playback, or quit.
 
 ## Make Launch at Login reliable
 
