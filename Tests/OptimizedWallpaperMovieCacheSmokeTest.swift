@@ -74,6 +74,7 @@ struct OptimizedWallpaperMovieCacheSmokeTest {
             max(width, height) <= maximumDimension,
             "video dimensions \(width)x\(height) exceed balanced maximum \(maximumDimension)"
         )
+        try verifyMovieOrientation(movieURL: firstURL, sourceGIFURL: fixtureURL)
 
         let movieDuration = try await asset.load(.duration).seconds
         let durationTolerance = max(0.05, originalDuration * 0.05)
@@ -200,10 +201,125 @@ struct OptimizedWallpaperMovieCacheSmokeTest {
             )
         )
 
+        // Persistent, asymmetric corner markers make vertical inversion and
+        // horizontal mirroring observable in the encoded movie.
+        let markerWidth = fixtureWidth / 10
+        let markerHeight = fixtureHeight / 3
+        let markers: [(CGRect, CGColor)] = [
+            (
+                CGRect(x: 0, y: 0, width: markerWidth, height: markerHeight),
+                CGColor(colorSpace: colorSpace, components: [1, 0, 0, 1])!
+            ),
+            (
+                CGRect(
+                    x: fixtureWidth - markerWidth,
+                    y: 0,
+                    width: markerWidth,
+                    height: markerHeight
+                ),
+                CGColor(colorSpace: colorSpace, components: [0, 1, 0, 1])!
+            ),
+            (
+                CGRect(
+                    x: 0,
+                    y: fixtureHeight - markerHeight,
+                    width: markerWidth,
+                    height: markerHeight
+                ),
+                CGColor(colorSpace: colorSpace, components: [0, 0, 1, 1])!
+            ),
+            (
+                CGRect(
+                    x: fixtureWidth - markerWidth,
+                    y: fixtureHeight - markerHeight,
+                    width: markerWidth,
+                    height: markerHeight
+                ),
+                CGColor(colorSpace: colorSpace, components: [1, 1, 0, 1])!
+            )
+        ]
+        for (rect, markerColor) in markers {
+            context.setFillColor(markerColor)
+            context.fill(rect)
+        }
+
         guard let image = context.makeImage() else {
             throw SmokeTestError.failure("could not create fixture image")
         }
         return image
+    }
+
+    private static func verifyMovieOrientation(
+        movieURL: URL,
+        sourceGIFURL: URL
+    ) throws {
+        guard
+            let source = CGImageSourceCreateWithURL(sourceGIFURL as CFURL, nil),
+            let sourceFrame = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {
+            throw SmokeTestError.failure("could not read source frame for orientation check")
+        }
+
+        let imageGenerator = AVAssetImageGenerator(asset: AVURLAsset(url: movieURL))
+        imageGenerator.appliesPreferredTrackTransform = true
+        let movieFrame = try imageGenerator.copyCGImage(at: .zero, actualTime: nil)
+
+        let samplePoints = [
+            CGPoint(x: 0.03, y: 0.10),
+            CGPoint(x: 0.97, y: 0.10),
+            CGPoint(x: 0.03, y: 0.90),
+            CGPoint(x: 0.97, y: 0.90)
+        ]
+        for point in samplePoints {
+            let sourceColor = try sampleColor(in: sourceFrame, at: point)
+            let movieColor = try sampleColor(in: movieFrame, at: point)
+            let difference = zip(sourceColor, movieColor)
+                .map { abs(Int($0) - Int($1)) }
+                .reduce(0, +)
+            try require(
+                difference < 120,
+                "movie orientation differs from source at \(point): "
+                    + "source \(sourceColor), movie \(movieColor)"
+            )
+        }
+    }
+
+    private static func sampleColor(
+        in image: CGImage,
+        at normalizedPoint: CGPoint
+    ) throws -> [UInt8] {
+        let x = min(
+            image.width - 1,
+            max(0, Int(CGFloat(image.width) * normalizedPoint.x))
+        )
+        let y = min(
+            image.height - 1,
+            max(0, Int(CGFloat(image.height) * normalizedPoint.y))
+        )
+        guard let sample = image.cropping(
+            to: CGRect(x: x, y: y, width: 1, height: 1)
+        ) else {
+            throw SmokeTestError.failure("could not crop orientation sample")
+        }
+
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: &pixel,
+                width: 1,
+                height: 1,
+                bitsPerComponent: 8,
+                bytesPerRow: 4,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            )
+        else {
+            throw SmokeTestError.failure("could not create orientation sample context")
+        }
+
+        context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Array(pixel.prefix(3))
     }
 
     private static func gifLoopDuration(at url: URL) throws -> Double {

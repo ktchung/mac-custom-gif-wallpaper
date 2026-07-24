@@ -200,7 +200,7 @@ actor OptimizedWallpaperMovieCache {
 }
 
 private enum GIFMovieTranscoder {
-    static let pipelineVersion = 2
+    static let pipelineVersion = 3
 
     private struct GIFFrame {
         let sourceIndex: Int
@@ -550,10 +550,9 @@ private enum GIFMovieTranscoder {
         context.setFillColor(CGColor.black)
         context.fill(bounds)
 
-        // A CVPixelBuffer's first row is its top row, while a bitmap CGContext
-        // starts with a lower-left origin.
-        context.translateBy(x: 0, y: CGFloat(height))
-        context.scaleBy(x: 1, y: -1)
+        // Drawing directly into the bitmap context produces the row order
+        // expected by AVAssetWriter. Applying the usual AppKit-to-Quartz
+        // coordinate flip here would invert the encoded video vertically.
         context.setBlendMode(.normal)
         context.interpolationQuality = .high
         context.draw(image, in: bounds)
