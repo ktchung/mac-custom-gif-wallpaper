@@ -8,10 +8,16 @@ final class WallpaperWindowController {
     private let wallpaperView: WallpaperContentView
     private var isClosed = false
 
-    init(screen: NSScreen, movieURL: URL, scalingMode: WallpaperScalingMode) {
+    init(
+        screen: NSScreen,
+        movieURL: URL,
+        scalingMode: WallpaperScalingMode,
+        initiallyPaused: Bool
+    ) {
         wallpaperView = WallpaperContentView(
             movieURL: movieURL,
-            scalingMode: scalingMode
+            scalingMode: scalingMode,
+            initiallyPaused: initiallyPaused
         )
 
         window = NSWindow(
@@ -68,7 +74,7 @@ final class WallpaperWindowController {
 private final class WallpaperContentView: NSView {
     private let player = AVQueuePlayer()
     private var playerLooper: AVPlayerLooper?
-    private var isPaused = false
+    private var isPaused: Bool
     private var isInvalidated = false
 
     private var playerLayer: AVPlayerLayer {
@@ -82,8 +88,13 @@ private final class WallpaperContentView: NSView {
         didSet { updateVideoGravity() }
     }
 
-    init(movieURL: URL, scalingMode: WallpaperScalingMode) {
+    init(
+        movieURL: URL,
+        scalingMode: WallpaperScalingMode,
+        initiallyPaused: Bool
+    ) {
         self.scalingMode = scalingMode
+        isPaused = initiallyPaused
         super.init(frame: .zero)
 
         wantsLayer = true

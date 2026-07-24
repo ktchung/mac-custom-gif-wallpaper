@@ -29,6 +29,7 @@ staggered-frame and aurora motif, so macOS can tint it correctly.
 - Pause while the display is asleep or the secure Lock Screen hides the desktop.
 - Optional launch at login.
 - Supports all connected displays.
+- Optimizes GIFs once into a cached, hardware-decodable movie for efficient playback.
 
 ## Run it
 
@@ -69,8 +70,12 @@ macOS wallpaper caches.
 
 ## Resource use
 
-AppKit performs the GIF playback. The app checks battery and full-screen state
-only once every two seconds, with a half-second timer tolerance. Resource use
-still depends heavily on the GIF's resolution and frame rate. For the lowest
-power use, keep the GIF close to the display's logical resolution and avoid
-unnecessarily high frame rates.
+When a GIF is selected for the first time, the app converts one animation loop
+into a cached H.264 movie with a maximum dimension of 1920 pixels and a target
+frame rate of 20 fps. AVFoundation then handles looping playback. Later launches
+reuse the cached movie, so the original GIF remains the source without being
+decoded again on every frame.
+
+The app checks battery and full-screen state once every two seconds, with a
+half-second timer tolerance. Resource use still depends on the wallpaper and
+the number of connected displays, because each display has its own player.

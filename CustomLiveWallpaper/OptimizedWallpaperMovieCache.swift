@@ -200,7 +200,7 @@ actor OptimizedWallpaperMovieCache {
 }
 
 private enum GIFMovieTranscoder {
-    static let pipelineVersion = 1
+    static let pipelineVersion = 2
 
     private struct GIFFrame {
         let sourceIndex: Int
@@ -272,9 +272,15 @@ private enum GIFMovieTranscoder {
             throw OptimizedWallpaperMovieCache.CacheError.invalidAnimation
         }
 
+        let sourceProperties = CGImageSourceCopyProperties(imageSource, nil)
+            as? [CFString: Any]
+        let canvasWidth = (sourceProperties?[kCGImagePropertyPixelWidth] as? NSNumber)?
+            .intValue ?? firstImage.width
+        let canvasHeight = (sourceProperties?[kCGImagePropertyPixelHeight] as? NSNumber)?
+            .intValue ?? firstImage.height
         let outputSize = scaledSize(
-            width: firstImage.width,
-            height: firstImage.height,
+            width: canvasWidth,
+            height: canvasHeight,
             maximumDimension: profile.maximumDimension
         )
         let frames = outputFrames(
@@ -322,8 +328,8 @@ private enum GIFMovieTranscoder {
         totalDuration: Double,
         maximumFrameRate: Int
     ) -> [GIFFrame] {
-        let averageFrameRate = Double(durations.count) / totalDuration
-        if averageFrameRate <= Double(maximumFrameRate) {
+        let sampleInterval = 1.0 / Double(maximumFrameRate)
+        if durations.allSatisfy({ $0 >= sampleInterval }) {
             var time = 0.0
             return durations.enumerated().map { index, duration in
                 defer { time += duration }
@@ -331,7 +337,6 @@ private enum GIFMovieTranscoder {
             }
         }
 
-        let sampleInterval = 1.0 / Double(maximumFrameRate)
         var sampledFrames: [GIFFrame] = []
         var sampleTime = 0.0
         var sourceIndex = 0
@@ -426,8 +431,11 @@ private enum GIFMovieTranscoder {
                 qos: .utility
             )
             var frameCursor = 0
+            var didFinish = false
 
             input.requestMediaDataWhenReady(on: queue) {
+                guard !didFinish else { return }
+
                 while input.isReadyForMoreMediaData, frameCursor < animation.frames.count {
                     let frame = animation.frames[frameCursor]
 
@@ -479,6 +487,7 @@ private enum GIFMovieTranscoder {
                             }
                         }
                     } catch {
+                        didFinish = true
                         input.markAsFinished()
                         writer.cancelWriting()
                         continuation.resume(throwing: error)
@@ -492,6 +501,7 @@ private enum GIFMovieTranscoder {
                     return
                 }
 
+                didFinish = true
                 input.markAsFinished()
                 writer.endSession(
                     atSourceTime: CMTime(
