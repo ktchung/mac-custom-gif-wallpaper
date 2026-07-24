@@ -20,6 +20,8 @@
 		A1000000000000000000000B /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* main.swift */; };
 		A1000000000000000000000C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* Assets.xcassets */; };
 		A1000000000000000000000D /* MenuBarIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* MenuBarIcon.swift */; };
+		A1000000000000000000000E /* OptimizedWallpaperMovieCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* OptimizedWallpaperMovieCache.swift */; };
+		A1000000000000000000000F /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* AVFoundation.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -37,6 +39,8 @@
 		A2000000000000000000000B /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A2000000000000000000000D /* MenuBarIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarIcon.swift; sourceTree = "<group>"; };
+		A2000000000000000000000E /* OptimizedWallpaperMovieCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OptimizedWallpaperMovieCache.swift; sourceTree = "<group>"; };
+		A2000000000000000000000F /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -44,6 +48,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A1000000000000000000000F /* AVFoundation.framework in Frameworks */,
 				A10000000000000000000009 /* IOKit.framework in Frameworks */,
 				A1000000000000000000000A /* ServiceManagement.framework in Frameworks */,
 			);
@@ -71,6 +76,7 @@
 				A20000000000000000000002 /* AppSettings.swift */,
 				A20000000000000000000003 /* WallpaperManager.swift */,
 				A20000000000000000000004 /* WallpaperWindowController.swift */,
+				A2000000000000000000000E /* OptimizedWallpaperMovieCache.swift */,
 				A20000000000000000000005 /* SettingsWindowController.swift */,
 				A20000000000000000000006 /* PowerMonitor.swift */,
 				A20000000000000000000007 /* FullscreenMonitor.swift */,
@@ -82,6 +88,7 @@
 		A40000000000000000000002 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
+				A2000000000000000000000F /* AVFoundation.framework */,
 				A20000000000000000000009 /* IOKit.framework */,
 				A2000000000000000000000A /* ServiceManagement.framework */,
 			);
@@ -171,6 +178,7 @@
 				A10000000000000000000002 /* AppSettings.swift in Sources */,
 				A10000000000000000000003 /* WallpaperManager.swift in Sources */,
 				A10000000000000000000004 /* WallpaperWindowController.swift in Sources */,
+				A1000000000000000000000E /* OptimizedWallpaperMovieCache.swift in Sources */,
 				A10000000000000000000005 /* SettingsWindowController.swift in Sources */,
 				A10000000000000000000006 /* PowerMonitor.swift in Sources */,
 				A10000000000000000000007 /* FullscreenMonitor.swift in Sources */,

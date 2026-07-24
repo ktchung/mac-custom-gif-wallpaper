@@ -108,7 +108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in
                 guard let self else { return }
                 do {
-                    try self.wallpaperManager.selectWallpaper(at: url)
+                    try await self.wallpaperManager.selectWallpaper(at: url)
                     self.refreshInterface()
                 } catch {
                     NSAlert(error: error).runModal()

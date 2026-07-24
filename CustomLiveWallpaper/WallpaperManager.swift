@@ -4,6 +4,8 @@ import AppKit
 final class WallpaperManager {
     enum PlaybackState: Equatable {
         case noWallpaper
+        case preparing
+        case failed(String)
         case playing
         case pausedManually
         case pausedForLowBattery(Int?)
@@ -16,6 +18,10 @@ final class WallpaperManager {
             switch self {
             case .noWallpaper:
                 return "No wallpaper selected"
+            case .preparing:
+                return "Optimizing wallpaper…"
+            case .failed(let message):
+                return "Could not prepare wallpaper: \(message)"
             case .playing:
                 return "Animation is playing"
             case .pausedManually:
@@ -39,7 +45,11 @@ final class WallpaperManager {
 
     private let settings: AppSettings
     private var windowControllers: [WallpaperWindowController] = []
-    private var image: NSImage?
+    private var movieURL: URL?
+    private var preparationTask: Task<Void, Never>?
+    private var preparationGeneration = 0
+    private var isPreparing = false
+    private var preparationErrorDescription: String?
     private var policyTimer: Timer?
     private var isPausedManually = false
     private var isSleeping = false
@@ -69,12 +79,7 @@ final class WallpaperManager {
         observeSystemEvents()
 
         if let url = settings.wallpaperURL {
-            do {
-                try loadWallpaper(from: url, persistSelection: false, updateSystemWallpaper: false)
-            } catch {
-                settings.wallpaperURL = nil
-                updatePlaybackPolicy()
-            }
+            restoreWallpaper(from: url)
         } else {
             updatePlaybackPolicy()
         }
@@ -88,13 +93,44 @@ final class WallpaperManager {
     }
 
     func stop() {
+        preparationGeneration += 1
+        preparationTask?.cancel()
+        preparationTask = nil
         policyTimer?.invalidate()
         policyTimer = nil
         closeWallpaperWindows()
     }
 
-    func selectWallpaper(at url: URL) throws {
-        try loadWallpaper(from: url, persistSelection: true, updateSystemWallpaper: true)
+    func selectWallpaper(at url: URL) async throws {
+        try validateWallpaperURL(url)
+
+        preparationGeneration += 1
+        let generation = preparationGeneration
+        preparationTask?.cancel()
+        isPreparing = true
+        preparationErrorDescription = nil
+        updatePlaybackPolicy()
+
+        do {
+            let optimizedURL = try await OptimizedWallpaperMovieCache.shared.movieURL(
+                forGIFAt: url
+            )
+            try Task.checkCancellation()
+            guard generation == preparationGeneration else { return }
+
+            movieURL = optimizedURL
+            settings.wallpaperURL = url
+            setStaticSystemWallpaper(to: url)
+            isPreparing = false
+            preparationErrorDescription = nil
+            rebuildWallpaperWindows()
+            updatePlaybackPolicy()
+        } catch {
+            guard generation == preparationGeneration else { return }
+            isPreparing = false
+            updatePlaybackPolicy()
+            throw error
+        }
     }
 
     func setScalingMode(_ scalingMode: WallpaperScalingMode) {
@@ -122,11 +158,7 @@ final class WallpaperManager {
         updatePlaybackPolicy()
     }
 
-    private func loadWallpaper(
-        from url: URL,
-        persistSelection: Bool,
-        updateSystemWallpaper: Bool
-    ) throws {
+    private func validateWallpaperURL(_ url: URL) throws {
         guard url.pathExtension.lowercased() == "gif" else {
             throw WallpaperError.unsupportedFile
         }
@@ -134,22 +166,39 @@ final class WallpaperManager {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw WallpaperError.fileNotFound
         }
+    }
 
-        guard let loadedImage = NSImage(contentsOf: url), loadedImage.isValid else {
-            throw WallpaperError.couldNotReadImage
-        }
-
-        image = loadedImage
-        if persistSelection {
-            settings.wallpaperURL = url
-        }
-
-        if updateSystemWallpaper {
-            setStaticSystemWallpaper(to: url)
-        }
-
-        rebuildWallpaperWindows()
+    private func restoreWallpaper(from url: URL) {
+        preparationGeneration += 1
+        let generation = preparationGeneration
+        isPreparing = true
+        preparationErrorDescription = nil
         updatePlaybackPolicy()
+
+        preparationTask = Task { [weak self] in
+            guard let self else { return }
+
+            do {
+                try self.validateWallpaperURL(url)
+                let optimizedURL = try await OptimizedWallpaperMovieCache.shared.movieURL(
+                    forGIFAt: url
+                )
+                try Task.checkCancellation()
+                guard generation == self.preparationGeneration else { return }
+
+                self.movieURL = optimizedURL
+                self.isPreparing = false
+                self.preparationErrorDescription = nil
+                self.rebuildWallpaperWindows()
+                self.updatePlaybackPolicy()
+            } catch {
+                guard generation == self.preparationGeneration else { return }
+                self.movieURL = nil
+                self.isPreparing = false
+                self.preparationErrorDescription = error.localizedDescription
+                self.updatePlaybackPolicy()
+            }
+        }
     }
 
     private func setStaticSystemWallpaper(to url: URL) {
@@ -180,7 +229,6 @@ final class WallpaperManager {
             Task { @MainActor in
                 guard let self else { return }
                 self.isSleeping = false
-                self.rebuildWallpaperWindows()
                 self.updatePlaybackPolicy()
             }
         }
@@ -204,7 +252,6 @@ final class WallpaperManager {
             Task { @MainActor in
                 guard let self else { return }
                 self.isDisplaySleeping = false
-                self.rebuildWallpaperWindows()
                 self.updatePlaybackPolicy()
             }
         }
@@ -228,7 +275,6 @@ final class WallpaperManager {
             Task { @MainActor in
                 guard let self else { return }
                 self.isSessionActive = true
-                self.rebuildWallpaperWindows()
                 self.updatePlaybackPolicy()
             }
         }
@@ -240,19 +286,21 @@ final class WallpaperManager {
         ) { [weak self] _ in
             Task { @MainActor in
                 self?.rebuildWallpaperWindows()
+                self?.updatePlaybackPolicy()
             }
         }
     }
 
     private func rebuildWallpaperWindows() {
         closeWallpaperWindows()
-        guard let image else { return }
+        guard let movieURL else { return }
 
         windowControllers = NSScreen.screens.map {
             WallpaperWindowController(
                 screen: $0,
-                image: image,
-                scalingMode: settings.scalingMode
+                movieURL: movieURL,
+                scalingMode: settings.scalingMode,
+                initiallyPaused: true
             )
         }
     }
@@ -265,7 +313,11 @@ final class WallpaperManager {
     private func updatePlaybackPolicy() {
         let state: PlaybackState
 
-        if image == nil {
+        if isPreparing && movieURL == nil {
+            state = .preparing
+        } else if let preparationErrorDescription, movieURL == nil {
+            state = .failed(preparationErrorDescription)
+        } else if movieURL == nil {
             state = .noWallpaper
         } else if isSleeping {
             state = .sleeping
@@ -286,7 +338,7 @@ final class WallpaperManager {
             }
         }
 
-        let shouldPause = state != .playing
+        let shouldPause = state != .playing && state != .preparing
         windowControllers.forEach { $0.setPaused(shouldPause) }
 
         if state != lastPlaybackState {
@@ -299,7 +351,6 @@ final class WallpaperManager {
 enum WallpaperError: LocalizedError {
     case unsupportedFile
     case fileNotFound
-    case couldNotReadImage
 
     var errorDescription: String? {
         switch self {
@@ -307,8 +358,6 @@ enum WallpaperError: LocalizedError {
             return "Please choose an animated GIF file."
         case .fileNotFound:
             return "The selected GIF could not be found."
-        case .couldNotReadImage:
-            return "The selected file could not be read as a GIF."
         }
     }
 }

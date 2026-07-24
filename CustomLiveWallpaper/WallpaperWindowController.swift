@@ -1,13 +1,24 @@
 import AppKit
+import AVFoundation
 import CoreGraphics
 
 @MainActor
 final class WallpaperWindowController {
     let window: NSWindow
     private let wallpaperView: WallpaperContentView
+    private var isClosed = false
 
-    init(screen: NSScreen, image: NSImage, scalingMode: WallpaperScalingMode) {
-        wallpaperView = WallpaperContentView(image: image, scalingMode: scalingMode)
+    init(
+        screen: NSScreen,
+        movieURL: URL,
+        scalingMode: WallpaperScalingMode,
+        initiallyPaused: Bool
+    ) {
+        wallpaperView = WallpaperContentView(
+            movieURL: movieURL,
+            scalingMode: scalingMode,
+            initiallyPaused: initiallyPaused
+        )
 
         window = NSWindow(
             contentRect: screen.frame,
@@ -37,8 +48,8 @@ final class WallpaperWindowController {
         window.orderFrontRegardless()
     }
 
-    func setImage(_ image: NSImage) {
-        wallpaperView.setImage(image)
+    func setMovieURL(_ movieURL: URL) {
+        wallpaperView.setMovieURL(movieURL)
     }
 
     func setScalingMode(_ scalingMode: WallpaperScalingMode) {
@@ -46,10 +57,14 @@ final class WallpaperWindowController {
     }
 
     func setPaused(_ paused: Bool) {
-        wallpaperView.isPaused = paused
+        wallpaperView.setPaused(paused)
     }
 
     func close() {
+        guard !isClosed else { return }
+        isClosed = true
+
+        wallpaperView.invalidate()
         window.orderOut(nil)
         window.close()
     }
@@ -57,31 +72,41 @@ final class WallpaperWindowController {
 
 @MainActor
 private final class WallpaperContentView: NSView {
-    private let imageView = NSImageView()
+    private let player = AVQueuePlayer()
+    private var playerLooper: AVPlayerLooper?
+    private var isPaused: Bool
+    private var isInvalidated = false
+
+    private var playerLayer: AVPlayerLayer {
+        guard let playerLayer = layer as? AVPlayerLayer else {
+            fatalError("WallpaperContentView must be backed by AVPlayerLayer")
+        }
+        return playerLayer
+    }
 
     var scalingMode: WallpaperScalingMode {
-        didSet { needsLayout = true }
+        didSet { updateVideoGravity() }
     }
 
-    var isPaused = false {
-        didSet {
-            imageView.animates = !isPaused
-        }
-    }
-
-    init(image: NSImage, scalingMode: WallpaperScalingMode) {
+    init(
+        movieURL: URL,
+        scalingMode: WallpaperScalingMode,
+        initiallyPaused: Bool
+    ) {
         self.scalingMode = scalingMode
+        isPaused = initiallyPaused
         super.init(frame: .zero)
 
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.cgColor
-        layer?.masksToBounds = true
+        player.isMuted = true
+        player.volume = 0
+        player.actionAtItemEnd = .none
+        player.automaticallyWaitsToMinimizeStalling = false
+        player.preventsDisplaySleepDuringVideoPlayback = false
 
-        imageView.image = image
-        imageView.imageAlignment = .alignCenter
-        imageView.animates = true
-        imageView.wantsLayer = true
-        addSubview(imageView)
+        playerLayer.player = player
+        updateVideoGravity()
+        setMovieURL(movieURL)
     }
 
     @available(*, unavailable)
@@ -89,60 +114,60 @@ private final class WallpaperContentView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func setImage(_ image: NSImage) {
-        imageView.animates = false
-        imageView.image = image
-        imageView.animates = !isPaused
-        needsLayout = true
+    override func makeBackingLayer() -> CALayer {
+        let playerLayer = AVPlayerLayer()
+        playerLayer.backgroundColor = NSColor.black.cgColor
+        playerLayer.masksToBounds = true
+        return playerLayer
     }
 
-    override func layout() {
-        super.layout()
+    func setMovieURL(_ movieURL: URL) {
+        guard !isInvalidated else { return }
 
-        guard bounds.width > 0, bounds.height > 0 else { return }
+        player.pause()
+        playerLooper?.disableLooping()
+        playerLooper = nil
+        player.removeAllItems()
 
+        let item = AVPlayerItem(url: movieURL)
+        playerLooper = AVPlayerLooper(player: player, templateItem: item)
+
+        if !isPaused {
+            player.play()
+        }
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard !isInvalidated, paused != isPaused else { return }
+        isPaused = paused
+
+        if paused {
+            player.pause()
+        } else {
+            player.play()
+        }
+    }
+
+    func invalidate() {
+        guard !isInvalidated else { return }
+        isInvalidated = true
+        isPaused = true
+
+        player.pause()
+        playerLooper?.disableLooping()
+        playerLooper = nil
+        player.removeAllItems()
+        playerLayer.player = nil
+    }
+
+    private func updateVideoGravity() {
         switch scalingMode {
         case .fit:
-            imageView.imageScaling = .scaleProportionallyUpOrDown
-            imageView.frame = bounds
-
+            playerLayer.videoGravity = .resizeAspect
         case .stretch:
-            imageView.imageScaling = .scaleAxesIndependently
-            imageView.frame = bounds
-
+            playerLayer.videoGravity = .resize
         case .fill:
-            imageView.imageScaling = .scaleAxesIndependently
-            guard
-                let imageSize = imageView.image?.size,
-                imageSize.width > 0,
-                imageSize.height > 0
-            else {
-                imageView.frame = bounds
-                return
-            }
-
-            let imageAspect = imageSize.width / imageSize.height
-            let viewAspect = bounds.width / bounds.height
-            let targetSize: CGSize
-
-            if imageAspect > viewAspect {
-                targetSize = CGSize(
-                    width: bounds.height * imageAspect,
-                    height: bounds.height
-                )
-            } else {
-                targetSize = CGSize(
-                    width: bounds.width,
-                    height: bounds.width / imageAspect
-                )
-            }
-
-            imageView.frame = CGRect(
-                x: (bounds.width - targetSize.width) / 2,
-                y: (bounds.height - targetSize.height) / 2,
-                width: targetSize.width,
-                height: targetSize.height
-            )
+            playerLayer.videoGravity = .resizeAspectFill
         }
     }
 }
