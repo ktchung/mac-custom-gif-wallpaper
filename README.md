@@ -31,6 +31,10 @@ staggered-frame and aurora motif, so macOS can tint it correctly.
 - Supports all connected displays.
 - Optimizes GIFs once into a cached, hardware-decodable movie for efficient playback.
 
+If the wallpaper freezes or turns black, choose **Reset Wallpaper** from the
+menu bar. This recreates playback on all displays and preserves your GIF,
+scaling mode, and pause settings.
+
 ## Run it
 
 1. Open `CustomLiveWallpaper.xcodeproj` in Xcode.

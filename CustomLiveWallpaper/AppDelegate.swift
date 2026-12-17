@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowController: SettingsWindowController!
     private var statusItem: NSStatusItem!
     private var statusMenuItem: NSMenuItem!
+    private var resetMenuItem: NSMenuItem!
     private var pauseMenuItem: NSMenuItem!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.autoenablesItems = false
 
         statusMenuItem = NSMenuItem(title: "No wallpaper selected", action: nil, keyEquivalent: "")
         statusMenuItem.isEnabled = false
@@ -80,6 +82,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keyEquivalent: ""
         )
         pauseMenuItem.target = self
+
+        resetMenuItem = menu.addItem(
+            withTitle: "Reset Wallpaper",
+            action: #selector(resetWallpaperFromMenu),
+            keyEquivalent: ""
+        )
+        resetMenuItem.target = self
 
         menu.addItem(.separator())
         menu.addItem(
@@ -131,6 +140,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pauseMenuItem?.title = wallpaperManager.isManuallyPaused
             ? "Resume Animation"
             : "Pause Animation"
+        resetMenuItem?.isEnabled = wallpaperManager.canResetPlayback
         pauseMenuItem?.isEnabled = wallpaperManager.currentWallpaperURL != nil
         settingsWindowController?.refresh()
     }
@@ -146,6 +156,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleManualPauseFromMenu() {
         wallpaperManager.toggleManualPause()
         refreshInterface()
+    }
+
+    @objc private func resetWallpaperFromMenu() {
+        wallpaperManager.resetPlayback()
     }
 
     @objc private func quit() {
