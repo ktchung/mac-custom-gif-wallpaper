@@ -148,6 +148,19 @@ final class WallpaperManager {
         updatePlaybackPolicy()
     }
 
+    var canResetPlayback: Bool {
+        movieURL != nil || (settings.wallpaperURL != nil && !isPreparing)
+    }
+
+    func resetPlayback() {
+        if movieURL != nil {
+            rebuildWallpaperWindows()
+            updatePlaybackPolicy()
+        } else if !isPreparing, let url = settings.wallpaperURL {
+            restoreWallpaper(from: url)
+        }
+    }
+
     func toggleManualPause() {
         isPausedManually.toggle()
         updatePlaybackPolicy()
